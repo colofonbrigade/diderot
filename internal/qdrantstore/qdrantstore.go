@@ -654,6 +654,11 @@ type SearchFilters struct {
 	// ExcludePointIDs leaves these points (chunk ids) out before ranking,
 	// so a search still returns as many results as were asked for.
 	ExcludePointIDs []uint64
+	// OnlyPointIDs, when non-empty, restricts the search to these points
+	// (chunk ids) before ranking: a search within one document. Empty
+	// means no such restriction, so a caller that resolved its set to
+	// nothing must not search at all rather than pass an empty set.
+	OnlyPointIDs []uint64
 }
 
 // Hit is one qdrant search result: the chunk id (= qdrant point id)
@@ -1013,6 +1018,13 @@ func buildFilter(f SearchFilters) *qdrant.Filter {
 		must = append(must, qdrant.NewDatetimeRange("occurred_at", r))
 	}
 	must = append(must, qdrant.NewMatchKeywords("scope", events.ReadableScopes(f.AllowedScopes)...))
+	if len(f.OnlyPointIDs) > 0 {
+		ids := make([]*qdrant.PointId, len(f.OnlyPointIDs))
+		for i, id := range f.OnlyPointIDs {
+			ids[i] = qdrant.NewIDNum(id)
+		}
+		must = append(must, qdrant.NewHasID(ids...))
+	}
 	filter := &qdrant.Filter{Must: must}
 	if len(f.ExcludePointIDs) > 0 {
 		ids := make([]*qdrant.PointId, len(f.ExcludePointIDs))

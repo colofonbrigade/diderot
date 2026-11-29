@@ -58,7 +58,8 @@ func (s *sessionFeedSource) Run(ctx context.Context, deps source.Deps, resolved 
 // (session_id, record_start, record_end) range covers. A whole session whose
 // records do not fit expand's budget comes back as an outline of its
 // stretches instead, so the reader can find the stretch to expand: cut to the
-// budget, a long session would be only its opening records.
+// budget, a long session would be only its opening records. The outline gets
+// the smaller SessionOutlineBudget, since it is read to choose a stretch.
 func (s *sessionFeedSource) Expand(ctx context.Context, deps source.Deps, eventID int64, scopes []string) (source.Expanded, error) {
 	rng, err := deps.Sink.AgentSessionRange(ctx, eventID)
 	switch {
@@ -83,7 +84,7 @@ func (s *sessionFeedSource) Expand(ctx context.Context, deps source.Deps, eventI
 		// Nothing to outline until the session's stretches are published.
 		return expanded, nil
 	}
-	return source.Expanded{Content: sessionOutline(rng.End, stretches, ask.ExpandContentBudget)}, nil
+	return source.Expanded{Content: sessionOutline(rng.End, stretches, ask.SessionOutlineBudget)}, nil
 }
 
 // records returns the session records in rng: from diderot's own store for a

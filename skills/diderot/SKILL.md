@@ -94,6 +94,13 @@ Omit `sources` when unsure; agreement across sources is worth having.
   `retrieve` rather than guessing an `event_id`. If any of them can't be read
   for you, the whole call fails with "I couldn't access the referenced corpus
   item." and returns no hits.
+- To find something inside one coding-agent session, put its UUID in the
+  question with what you're looking for (`<uuid> why the claim goes to the
+  proposer`). The hits are that session's best-matching stretches, and its
+  reference just says so. A UUID on its own returns an outline of the
+  session's stretches with their `event_id`s: `expand` the one you need
+  rather than reading the whole session. If a result was too large to show,
+  `omitted_hits` counts the lowest-ranked hits left out; narrow the question.
 - A pasted Slack message permalink belongs here. Its reference is the linked
   message verbatim, then its whole thread (or the messages around it, if it's
   standalone) with any text Diderot extracted from attached documents. When

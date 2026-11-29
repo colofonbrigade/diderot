@@ -106,7 +106,13 @@ issue key such as ENG-123 for a Linear team the corpus indexes, a session UUID, 
 Zendesk ticket or article URL. Each comes back under 'references', ahead of the hits, with the handle as written, its
 kind, event_id, source, url when it has one, content, and truncated when the content was cut to fit. If any handle
 cannot be read for this caller, the whole call fails with "` + ReferenceUnavailableText + `" and returns no hits; ask
-again without that handle to search by topic.`
+again without that handle to search by topic.
+
+To search inside one coding-agent session, put its UUID in the question together with what you are looking for, e.g.
+'<session uuid> why the claim goes to the proposer': the hits are that session's stretches that best match, and its
+reference says so instead of carrying an outline. A session UUID alone returns an outline of the session's stretches
+with their event_ids; expand one to read its records. A result too large to show inline leaves out its lowest-ranked
+hits and counts them in 'omitted_hits'.`
 
 // mcpExpandToolDescription replaces Ask's sentence about handles resolved
 // before generation: over MCP they are resolved by retrieve.
@@ -139,6 +145,9 @@ const mcpServerInstructions = "Diderot searches an organization's written record
 type mcpRetrieveOutput struct {
 	References []mcpResolvedReference `json:"references,omitempty"`
 	Hits       []retrieveOutputHit    `json:"hits"`
+	// OmittedHits counts the lowest-ranked hits left out to keep the
+	// result within what MCP clients show inline.
+	OmittedHits int `json:"omitted_hits,omitempty"`
 }
 
 type mcpResolvedReference struct {
@@ -235,8 +244,11 @@ func newCorpusMCPServer(
 					Content: []mcp.Content{&mcp.TextContent{Text: ReferenceUnavailableText}},
 				}, nil
 			}
+			if sessions, rest := sessionSearchScope(input.Question, resolved); len(sessions) > 0 {
+				scopeRetrieveToSessions(&req, resolved, sessions, rest)
+			}
 			out, err := runRetrieve(ctx, retriever, sources, req)
-			return corpusMCPResult("retrieve", mcpRetrieveOutput{References: resolved, Hits: out.Hits}, err)
+			return corpusMCPResult("retrieve", fitRetrieveOutput(mcpRetrieveOutput{References: resolved, Hits: out.Hits}), err)
 		})
 
 	srv.AddTool(readOnlyTool("list", listToolDescription, listSchema(sources)),

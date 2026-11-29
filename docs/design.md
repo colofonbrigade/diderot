@@ -638,8 +638,29 @@ through Postgres indexes, checks the event's scope against the caller, and
 only then expands it. Each item is capped at 64 KiB and marked truncated when
 cut.
 
+A session UUID resolves to the session's summary event, which expands to
+the whole session, or, when its records exceed that cap, to an outline of
+its stretches (one entry per stretch: its `event_id`, record range, time,
+and as much of its summary as fits) within 24 KiB
+(`ask.SessionOutlineBudget`), so the outline plus a page of hits stays
+under the 50,000 characters MCP clients show inline.
+
 Ask adds the resolved items to the model's input before generation. MCP
-`retrieve` returns them under `references`, ahead of the semantic hits. Both
+`retrieve` returns them under `references`, ahead of the semantic hits.
+When an MCP `retrieve` question names a session and also says what to look
+for (any word left once the handles and filler such as "session" or "what
+happened in" are taken out), it searches within that session instead
+(`sessionSearchScope` in `internal/ask/corpus_mcp_scope.go`): the rest of
+the question is ranked against the session's stretches only
+(`retrieve.Filters.WithinSessions`, which the retriever resolves to the
+session's readable chunk ids in Postgres and passes to Qdrant as a `has_id`
+condition; a session with nothing readable returns no hits rather than
+searching everything), the hits are those stretches, eight by default, and
+the session's reference carries a note saying so in place of the outline.
+Every MCP `retrieve` result is kept under 45,000 encoded bytes: the
+lowest-ranked hits are dropped first and counted in `omitted_hits`, and
+reference content is cut, marked truncated, only if the references alone
+are too large. Both
 fail closed: if any handle cannot be read (missing, deleted, out of scope, or
 a backend failure), the reply is only
 `I couldn't access the referenced corpus item.`, with no identifier or scope

@@ -154,6 +154,16 @@ func TestBuildFilter(t *testing.T) {
 				len(f.Must), f)
 		}
 	})
+	t.Run("only-point-ids", func(t *testing.T) {
+		f := buildFilter(SearchFilters{OnlyPointIDs: []uint64{11, 12}, ExcludePointIDs: []uint64{12}})
+		if f == nil || len(f.Must) != 2 || len(f.MustNot) != 1 {
+			t.Fatalf("expected scope and has_id must conditions plus the exclusion, got %+v", f)
+		}
+		ids := f.Must[1].GetHasId().GetHasId()
+		if len(ids) != 2 || ids[0].GetNum() != 11 || ids[1].GetNum() != 12 {
+			t.Fatalf("has_id = %+v, want points 11 and 12", ids)
+		}
+	})
 	t.Run("only-after", func(t *testing.T) {
 		f := buildFilter(SearchFilters{OccurredAfter: time.Unix(1700000000, 0)})
 		if f == nil || len(f.Must) != 2 {
