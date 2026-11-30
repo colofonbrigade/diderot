@@ -301,6 +301,10 @@ boundaries, from the start. Each chunk is summarized once by the map model,
 and the reduce model writes the session's summary from those chunk
 summaries. Both kinds of summary are searchable: a hit on a chunk expands to
 that chunk's records, and a hit on the session summary to the whole session.
+A session too long to return whole expands to an outline of its chunks
+instead, each with the `event_id` that expands to its records. An MCP
+`retrieve` question that names a session's UUID together with what to look
+for searches that session's chunks only and returns the best matches.
 
 A session that is still being worked on is summarized again when it has
 been quiet for 10 minutes and has grown by at least 2 user turns, 12

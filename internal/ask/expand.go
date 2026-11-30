@@ -164,6 +164,14 @@ func expandStatusOutput(output json.RawMessage, sources source.Infos) string {
 // that's still <200 KB cumulative.
 const ExpandContentBudget = 64 * 1024
 
+// SessionOutlineBudget is the size of the outline a whole session too long
+// to return comes back as. It is well under ExpandContentBudget because the
+// outline is a map for choosing stretches, not content: a retrieve that
+// names a session carries the outline beside a page of hits, and MCP
+// clients save a result of 50,000 characters or more to a file instead of
+// showing it, so the agent would have to dig the outline back out.
+const SessionOutlineBudget = 24 * 1024
+
 // CapExpandContent cuts content to expand's model-facing budget, less the
 // reserved bytes a caller has already spent on text that must stay whole,
 // walking back to a rune boundary so no partial codepoint ships. It reports

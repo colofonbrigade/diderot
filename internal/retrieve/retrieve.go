@@ -76,6 +76,13 @@ type Filters struct {
 	// askings of the same question among them, are not affected. Never
 	// model-controlled.
 	ExcludeConversations []Conversation
+	// WithinSessions searches inside these agent sessions only (session
+	// UUIDs): the question is ranked against their stretches and nothing
+	// else. A session with nothing indexed, or none of it readable,
+	// returns no hits; it never widens into a search of everything. Set by
+	// the tool layer from an exact session handle the caller named, never
+	// from a model-chosen filter.
+	WithinSessions []string
 }
 
 // Conversation names one conversation in a source by the thread_id its
@@ -118,6 +125,35 @@ func (r *Retriever) conversationChunkIDs(ctx context.Context, conversations []Co
 		  FROM unnest($1::text[], $2::text[]) AS x(source, key)
 		  JOIN events e ON e.source = x.source AND e.thread_id = x.key
 		  JOIN event_chunks c ON c.event_id = e.id`, sources, keys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []uint64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, uint64(id))
+	}
+	return ids, rows.Err()
+}
+
+// sessionChunkIDs returns the chunks of every live agent-session event in
+// sessions whose scope is readable, the set a search within those sessions
+// ranks. The scope is re-applied here so the set itself never names a chunk
+// the caller cannot read.
+func (r *Retriever) sessionChunkIDs(ctx context.Context, sessions []string, allowedScopes []string) ([]uint64, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT c.id
+		  FROM events e
+		  JOIN event_chunks c ON c.event_id = e.id
+		 WHERE e.source = 'agent_session'
+		   AND e.session_id = ANY($1::text[])
+		   AND NOT e.deleted
+		   AND e.scope = ANY($2::text[])
+		 ORDER BY c.id`, sessions, events.ReadableScopes(allowedScopes))
 	if err != nil {
 		return nil, err
 	}
@@ -317,6 +353,20 @@ func (r *Retriever) Retrieve(ctx context.Context, req Request) (*Result, error) 
 	if err != nil {
 		return nil, fmt.Errorf("resolve excluded conversations: %w", err)
 	}
+	var within []uint64
+	if sessions := trimFilterValues(req.Filters.WithinSessions); len(sessions) > 0 {
+		within, err = r.sessionChunkIDs(ctx, sessions, req.Filters.AllowedScopes)
+		if err != nil {
+			return nil, fmt.Errorf("resolve sessions to search within: %w", err)
+		}
+		if len(within) == 0 {
+			// An empty set would mean "no restriction" to the store, so a
+			// session with nothing readable ends the search here.
+			out.Latency.SearchMS = time.Since(t).Milliseconds()
+			out.Latency.TotalMS = time.Since(total).Milliseconds()
+			return out, nil
+		}
+	}
 	filters := qdrantstore.SearchFilters{
 		Sources:         req.Filters.Sources,
 		Actors:          req.Filters.Actors,
@@ -324,6 +374,7 @@ func (r *Retriever) Retrieve(ctx context.Context, req Request) (*Result, error) 
 		OccurredBefore:  req.Filters.OccurredBefore,
 		AllowedScopes:   req.Filters.AllowedScopes,
 		ExcludePointIDs: excluded,
+		OnlyPointIDs:    within,
 	}
 	var rawHits []qdrantstore.Hit
 	if eachSource {
