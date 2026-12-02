@@ -107,6 +107,9 @@ func mountAdminAPI(mux *http.ServeMux, cfg *config.Config, auth *serverAuth, aut
 	admin.SetAuthorizer(authorizer)
 	admin.SetAdminGroups(cfg.AdminGroups)
 	admin.SetSelfServiceGroups(cfg.SelfServiceGroups)
+	if err := admin.SetPushGateway(cfg.GatewayAPIKey, auth.mcp); err != nil {
+		return nil, err
+	}
 	if connectors.pushHandler != nil {
 		admin.SetSessionPush(connectors.pushHandler)
 	}

@@ -353,7 +353,11 @@ of two ways it authenticates:
   `DIDEROT_TRUSTED_PROXY_MCP_EMAIL_HEADER` (defaulting to the browser email
   header) and their groups in the groups header. Those headers are honored
   only on a request that carries the gateway key, and only from a peer in
-  `DIDEROT_TRUSTED_PROXY_CIDRS`. The key alone identifies nobody: such a
+  `DIDEROT_TRUSTED_PROXY_CIDRS` (or `DIDEROT_GATEWAY_CIDRS`, when the
+  gateway's address must not also be trusted by the browser UI). The
+  session push route (`/v1/ingest/agent-sessions/{id}`) takes the same key
+  and headers, so a gateway can ship sessions for the callers it
+  identifies; there a bare key is refused. The key alone identifies nobody: such a
   request can discover the tools, and every tool call fails.
 
   For `diderot setup` and MCP clients to sign people in through the gateway

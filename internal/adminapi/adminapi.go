@@ -7,6 +7,7 @@ package adminapi
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -142,17 +143,22 @@ type Server struct {
 	authenticator auth.Authenticator
 	logger        *slog.Logger
 
-	mu            sync.Mutex
-	slack         func() (SlackControls, bool)
-	retriever     Retriever
-	ask           AskRunner
-	askContext    context.Context
-	askNotifier   AskInvocationNotifier
-	statusPool    *pgxpool.Pool
-	expander      Expander
-	sessionPush   SessionPusher
-	fileBytes     FileBytesGetter
-	scopeResolver ScopeResolver
+	mu    sync.Mutex
+	slack func() (SlackControls, bool)
+	// pushGatewayToken and pushGatewayIdentity let an agent gateway push
+	// sessions for the callers it identifies (SetPushGateway). Unset, the
+	// push routes take /v1 bearers alone.
+	pushGatewayToken    string
+	pushGatewayIdentity auth.Authenticator
+	retriever           Retriever
+	ask                 AskRunner
+	askContext          context.Context
+	askNotifier         AskInvocationNotifier
+	statusPool          *pgxpool.Pool
+	expander            Expander
+	sessionPush         SessionPusher
+	fileBytes           FileBytesGetter
+	scopeResolver       ScopeResolver
 	// scopeGrants adds the scopes sources grant to each caller.
 	scopeGrants       ask.ScopeGranter
 	askerResolver     AskerResolver
@@ -193,6 +199,52 @@ func (s *Server) SetSelfServiceGroups(groups []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.selfServiceGroups = normalizedGroupSet(groups)
+}
+
+// SetPushGateway lets the agent gateway in front of Diderot push sessions on
+// behalf of the callers it identifies, as it may call /mcp for them: a push
+// whose bearer is token is owned by whoever identity names (trusted-proxy
+// headers, honored only from DIDEROT_TRUSTED_PROXY_CIDRS). The token alone
+// identifies nobody. An empty token turns the path off.
+func (s *Server) SetPushGateway(token string, identity auth.Authenticator) error {
+	token = strings.TrimSpace(token)
+	if token != "" && identity == nil {
+		return errors.New("adminapi: the push gateway needs a caller identity authenticator")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pushGatewayToken = token
+	s.pushGatewayIdentity = identity
+	return nil
+}
+
+// authedSessionPush is authedSelfService for the push routes, which an agent
+// gateway may also call: a request carrying the gateway's token is
+// identified by its trusted-proxy headers, and one that carries it but
+// names nobody (or comes from outside the trusted CIDRs) is refused, never
+// tried again as a /v1 bearer.
+func (s *Server) authedSessionPush(h http.HandlerFunc) http.HandlerFunc {
+	direct := s.authedSelfService(h)
+	return func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		token, identity := s.pushGatewayToken, s.pushGatewayIdentity
+		s.mu.Unlock()
+		if token == "" || subtle.ConstantTimeCompare([]byte(auth.BearerToken(r)), []byte(token)) != 1 {
+			direct(w, r)
+			return
+		}
+		principal, err := identity.Authenticate(r)
+		if err != nil || principal == nil {
+			http.Error(w, "the gateway named no caller", http.StatusUnauthorized)
+			return
+		}
+		if !s.principalCanSelfServe(principal) {
+			http.Error(w, "team member access required", http.StatusForbidden)
+			return
+		}
+		s.logger.Info("gateway push request", "email", principal.Email, "method", r.Method, "path", r.URL.Path)
+		h(w, r.WithContext(auth.NewContext(r.Context(), principal)))
+	}
 }
 
 func normalizedGroupSet(groups []string) map[string]struct{} {
@@ -382,8 +434,8 @@ func (s *Server) MountSelfService(mux Mux) error {
 	mux.HandleFunc("PUT /v1/me/agent-session-privacy", s.authedSelfService(s.handleMyAgentSessionPrivacy))
 	// Push ingest: the owner is the caller, never the request. GET also
 	// serves HEAD. 404 unless push ingest is configured.
-	mux.HandleFunc("PUT /v1/ingest/agent-sessions/{session_id}", s.authedSelfService(s.handleSessionPush))
-	mux.HandleFunc("GET /v1/ingest/agent-sessions/{session_id}", s.authedSelfService(s.handleSessionPush))
+	mux.HandleFunc("PUT /v1/ingest/agent-sessions/{session_id}", s.authedSessionPush(s.handleSessionPush))
+	mux.HandleFunc("GET /v1/ingest/agent-sessions/{session_id}", s.authedSessionPush(s.handleSessionPush))
 	return nil
 }
 

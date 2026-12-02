@@ -25,6 +25,7 @@ func authEnvironment(t *testing.T) {
 		"DIDEROT_OIDC_ALLOWED_EMAIL_DOMAINS", "DIDEROT_OIDC_HOSTED_DOMAIN_CLAIM",
 		"DIDEROT_TRUSTED_PROXY_CIDRS", "DIDEROT_TRUSTED_PROXY_EMAIL_HEADER", "DIDEROT_TRUSTED_PROXY_GROUPS_HEADER",
 		"DIDEROT_TRUSTED_PROXY_GROUPS_DELIMITER", "DIDEROT_TRUSTED_PROXY_MCP_EMAIL_HEADER",
+		"DIDEROT_GATEWAY_CIDRS", "DIDEROT_GATEWAY_API_KEY",
 		"DIDEROT_BROWSER_AUTH", "DIDEROT_BROWSER_OIDC_CLIENT_ID", "DIDEROT_BROWSER_OIDC_CLIENT_SECRET",
 		"DIDEROT_OIDC_SCOPES", "DIDEROT_BROWSER_SESSION_KEYS", "DIDEROT_BROWSER_SESSION_KEYS_FILE",
 		"DIDEROT_BROWSER_SESSION_TTL", "DIDEROT_BROWSER_SESSION_IDLE_TIMEOUT", "DIDEROT_BROWSER_SESSION_INSECURE_COOKIE",
@@ -376,6 +377,40 @@ func TestLoad_BrowserAuthRejectsAmbiguity(t *testing.T) {
 			require.ErrorContains(t, err, test.want)
 			assert.NotContains(t, err.Error(), "hunter2")
 			assert.NotContains(t, err.Error(), "c2hvcnQta2V5")
+		})
+	}
+}
+
+func TestLoad_GatewayCIDRs(t *testing.T) {
+	authEnvironment(t)
+	t.Setenv("DIDEROT_GATEWAY_API_KEY", "gw-key")
+	t.Setenv("DIDEROT_GATEWAY_CIDRS", "192.168.65.1, 10.0.144.0/20")
+	t.Setenv("DIDEROT_TRUSTED_PROXY_MCP_EMAIL_HEADER", "X-Gateway-Email")
+	cfg, err := Load()
+	require.NoError(t, err)
+	assert.Equal(t, []netip.Prefix{
+		netip.MustParsePrefix("192.168.65.1/32"),
+		netip.MustParsePrefix("10.0.144.0/20"),
+	}, cfg.GatewayCIDRs)
+	// The browser trusts no proxy: its list is its own.
+	assert.Empty(t, cfg.TrustedProxyCIDRs)
+}
+
+func TestLoad_GatewayCIDRsRejectsUnsafeConfig(t *testing.T) {
+	for name, env := range map[string]map[string]string{
+		"no gateway key":           {"DIDEROT_GATEWAY_CIDRS": "10.0.0.0/8", "DIDEROT_TRUSTED_PROXY_MCP_EMAIL_HEADER": "X-Email"},
+		"no email header":          {"DIDEROT_GATEWAY_CIDRS": "10.0.0.0/8", "DIDEROT_GATEWAY_API_KEY": "k"},
+		"groups without delimiter": {"DIDEROT_GATEWAY_CIDRS": "10.0.0.0/8", "DIDEROT_GATEWAY_API_KEY": "k", "DIDEROT_TRUSTED_PROXY_MCP_EMAIL_HEADER": "X-Email", "DIDEROT_TRUSTED_PROXY_GROUPS_HEADER": "X-Groups"},
+		"every IPv4 peer":          {"DIDEROT_GATEWAY_CIDRS": "0.0.0.0/0", "DIDEROT_GATEWAY_API_KEY": "k", "DIDEROT_TRUSTED_PROXY_MCP_EMAIL_HEADER": "X-Email"},
+		"not an address":           {"DIDEROT_GATEWAY_CIDRS": "gateway.svc", "DIDEROT_GATEWAY_API_KEY": "k", "DIDEROT_TRUSTED_PROXY_MCP_EMAIL_HEADER": "X-Email"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			authEnvironment(t)
+			for key, value := range env {
+				t.Setenv(key, value)
+			}
+			_, err := Load()
+			require.Error(t, err)
 		})
 	}
 }

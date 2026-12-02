@@ -440,7 +440,9 @@ Hosted PDF, DOCX, and XLSX attachments in opted-in Slack channels become
   accepted on another: a bearer for `/v1` (`DIDEROT_AUTH_MODE` = `oidc`,
   `static`, or `none`), trusted-proxy headers or the built-in OIDC sign-in for
   the browser (`DIDEROT_BROWSER_AUTH`, never both), and trusted-proxy headers
-  behind the gateway key for `/mcp`.
+  behind the gateway key for `/mcp` and session push (from
+  `DIDEROT_GATEWAY_CIDRS` when set, so the browser need not trust the
+  gateway's address).
 - Trusted-proxy headers count only when the immediate peer (`RemoteAddr`, never
   `X-Forwarded-For`) is inside `DIDEROT_TRUSTED_PROXY_CIDRS`. In a cluster, a
   network policy that admits only the proxy to the UI port is still the

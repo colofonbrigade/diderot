@@ -156,7 +156,7 @@ describes how. A job runs once its feature is on and it has a model.
 |---|---|---|
 | `DIDEROT_PROVIDER_<NAME>_KEY` | none | Secret. A model provider's **API key**, the provider's name in capitals, such as `DIDEROT_PROVIDER_OPENAI_KEY`, used instead of a pasted one; the provider's page names it. |
 | `DIDEROT_PROVIDER_<NAME>_SECRET_HEADERS` | none | Secret. A model provider's **Secret request headers**, one `Name: value` per line, used instead of pasted ones. |
-| `DIDEROT_GATEWAY_API_KEY` | none | Secret. The bearer an agent gateway in front of `/mcp` presents in place of a caller's own token (see [MCP endpoint](#mcp-endpoint)). Unset, `/mcp` accepts only the `/v1` bearer. It is not a model provider's key. |
+| `DIDEROT_GATEWAY_API_KEY` | none | Secret. The bearer an agent gateway in front of `/mcp` and session push presents in place of a caller's own token (see [MCP endpoint](#mcp-endpoint)). Unset, `/mcp` accepts only the `/v1` bearer. It is not a model provider's key. |
 
 ## Authentication
 
@@ -198,6 +198,7 @@ static tokens in static mode ([auth](auth.md#local-sign-in)).
 | `DIDEROT_TRUSTED_PROXY_GROUPS_HEADER` | none | Header carrying the caller's groups. |
 | `DIDEROT_TRUSTED_PROXY_GROUPS_DELIMITER` | none | **Required when** the groups header is set. Separator between groups, for example `\|` or `,`. |
 | `DIDEROT_TRUSTED_PROXY_MCP_EMAIL_HEADER` | the email header | Header carrying the caller's email on `/mcp`, which usually arrives through an agent gateway rather than the browser proxy. |
+| `DIDEROT_GATEWAY_CIDRS` | `DIDEROT_TRUSTED_PROXY_CIDRS` | Peers (CIDRs or bare IPs) whose identity headers count on the agent-gateway path alone: `/mcp` and session push, behind `DIDEROT_GATEWAY_API_KEY`. Set, the browser UI goes on trusting only `DIDEROT_TRUSTED_PROXY_CIDRS`, so a gateway that shares an address with other callers can be trusted without the browser honoring headers from it. **Requires** `DIDEROT_GATEWAY_API_KEY` and an MCP email header. A `/0` prefix is refused. |
 | `DIDEROT_BROWSER_OIDC_CLIENT_ID` | none | **Required when** `DIDEROT_BROWSER_AUTH=oidc`. A web client registered at `DIDEROT_OIDC_ISSUER` with redirect URI `DIDEROT_PUBLIC_URL/auth/callback`. |
 | `DIDEROT_BROWSER_OIDC_CLIENT_SECRET` | none | Secret. Empty for a public client. |
 | `DIDEROT_BROWSER_SESSION_KEYS` | none | Secret. Turns on the browser's own sign-in, in any auth mode except `none`, where it must be unset. **Required when** `DIDEROT_BROWSER_AUTH=oidc`; without it the bootstrap admin and static-token sign-in are unavailable. Space- or comma-separated base64 32-byte keys (`openssl rand -base64 32`). The first seals new cookies; all of them open existing ones. **Needs** `DIDEROT_PUBLIC_URL`. |

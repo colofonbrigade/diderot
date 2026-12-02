@@ -63,8 +63,12 @@ func buildServerAuth(cfg *config.Config, listenAddrs []string, bootstrap auth.Bo
 		return nil, err
 	}
 	proxyLogger := logger.With("component", "trusted-proxy")
+	gatewayCIDRs := cfg.TrustedProxyCIDRs
+	if len(cfg.GatewayCIDRs) > 0 {
+		gatewayCIDRs = cfg.GatewayCIDRs
+	}
 	mcp, err := auth.NewTrustedProxy(auth.TrustedProxyConfig{
-		CIDRs: cfg.TrustedProxyCIDRs, EmailHeader: cfg.TrustedProxyMCPEmailHeader,
+		CIDRs: gatewayCIDRs, EmailHeader: cfg.TrustedProxyMCPEmailHeader,
 		GroupsHeader: cfg.TrustedProxyGroupsHeader, GroupsDelimiter: cfg.TrustedProxyGroupsDelimiter,
 		Logger: proxyLogger,
 	})

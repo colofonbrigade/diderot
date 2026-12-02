@@ -393,3 +393,32 @@ func (s *mcpStack) challengeFor(t *testing.T, authorization string) string {
 	require.Equal(t, http.StatusUnauthorized, w.Code)
 	return w.Header().Get("WWW-Authenticate")
 }
+
+// TestMCPAuthGatewayCIDRs: the gateway's peers are trusted on its own path
+// alone. The browser trusts no proxy, so the same headers from the same
+// peer identify no browser.
+func TestMCPAuthGatewayCIDRs(t *testing.T) {
+	env := map[string]string{
+		"DIDEROT_AUTH_MODE": "static", "DIDEROT_AUTH_STATIC_TOKENS_FILE": staticTokensFile(t),
+		"DIDEROT_GATEWAY_CIDRS":                  "10.0.144.0/20",
+		"DIDEROT_TRUSTED_PROXY_MCP_EMAIL_HEADER": "X-Auth-Request-User",
+		"DIDEROT_TRUSTED_PROXY_GROUPS_HEADER":    "X-Auth-Request-Groups",
+		"DIDEROT_TRUSTED_PROXY_GROUPS_DELIMITER": "|",
+	}
+	t.Setenv("DIDEROT_GATEWAY_API_KEY", gatewayKey)
+	cfg := loadAuthConfig(t, env)
+	stack := newMCPStack(t, cfg, []string{":9091", ":9092"})
+	runMCPAuthCases(t, stack, gatewayPathCases())
+
+	sa, err := buildServerAuth(cfg, []string{":9091", ":9092"}, nil, discardLogger())
+	require.NoError(t, err)
+	r := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	r.RemoteAddr = gatewayPeer
+	r.Header.Set("X-Auth-Request-User", "support@example.com")
+	r.Header.Set("X-Auth-Request-Email", "support@example.com")
+	r.Header.Set("X-Auth-Request-Groups", "diderot-admins")
+	if sa.browser != nil {
+		_, err = sa.browser.Authenticate(r)
+		assert.Error(t, err)
+	}
+}

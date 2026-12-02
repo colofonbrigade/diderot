@@ -158,6 +158,12 @@ type Config struct {
 	// arrives through a gateway rather than the browser proxy. Empty
 	// means TrustedProxyEmailHeader.
 	TrustedProxyMCPEmailHeader string
+	// GatewayCIDRs, when set, are the peers whose identity headers count
+	// on the agent-gateway path (/mcp and session push, behind
+	// GatewayAPIKey) in place of TrustedProxyCIDRs, so a gateway can be
+	// trusted without the browser UI honoring headers from the same
+	// address. Empty means TrustedProxyCIDRs.
+	GatewayCIDRs []netip.Prefix
 
 	// BrowserAuth selects the browser UI's external identity source (/admin,
 	// /sessions): empty or BrowserAuthTrustedProxy reads trusted-proxy

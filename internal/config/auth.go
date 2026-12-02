@@ -153,6 +153,28 @@ func loadTrustedProxy(cfg *Config) error {
 	if cfg.TrustedProxyMCPEmailHeader == "" {
 		cfg.TrustedProxyMCPEmailHeader = cfg.TrustedProxyEmailHeader
 	}
+	for _, raw := range strings.Split(os.Getenv("DIDEROT_GATEWAY_CIDRS"), ",") {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		prefix, err := parsePeerPrefix(raw)
+		if err != nil {
+			return fmt.Errorf("DIDEROT_GATEWAY_CIDRS: %w", err)
+		}
+		cfg.GatewayCIDRs = append(cfg.GatewayCIDRs, prefix)
+	}
+	if len(cfg.GatewayCIDRs) > 0 {
+		if strings.TrimSpace(os.Getenv("DIDEROT_GATEWAY_API_KEY")) == "" {
+			return fmt.Errorf("DIDEROT_GATEWAY_CIDRS requires DIDEROT_GATEWAY_API_KEY")
+		}
+		if cfg.TrustedProxyMCPEmailHeader == "" {
+			return fmt.Errorf("DIDEROT_GATEWAY_CIDRS requires DIDEROT_TRUSTED_PROXY_MCP_EMAIL_HEADER")
+		}
+		if cfg.TrustedProxyGroupsHeader != "" && cfg.TrustedProxyGroupsDelimiter == "" {
+			return fmt.Errorf("DIDEROT_TRUSTED_PROXY_GROUPS_HEADER requires DIDEROT_TRUSTED_PROXY_GROUPS_DELIMITER")
+		}
+	}
 	if len(cfg.TrustedProxyCIDRs) == 0 {
 		return nil
 	}
