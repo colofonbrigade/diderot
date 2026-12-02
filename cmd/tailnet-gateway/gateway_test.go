@@ -26,7 +26,12 @@ func (f fakeWhois) Lookup(_ context.Context, ip string) (Peer, error) {
 	return p, nil
 }
 
-var policy = Policy{AgentTag: "tag:agent", AgentPrefix: "kumi-", AgentDomain: "agents.example", People: []string{"austin@example.com"}}
+var policy = Policy{
+	AgentTag:    "tag:agent",
+	Agents:      map[string]string{"nALEMBERT": "alembert", "nCOLOFON": "colofon"},
+	AgentDomain: "agents.example",
+	People:      []string{"austin@example.com"},
+}
 
 func TestIdentify(t *testing.T) {
 	cases := []struct {
@@ -34,12 +39,13 @@ func TestIdentify(t *testing.T) {
 		peer Peer
 		want string
 	}{
-		{"agent", Peer{Host: "kumi-alembert", Tags: []string{"tag:agent"}}, "alembert@agents.example"},
-		{"agent with other tags too", Peer{Host: "kumi-colofon", Tags: []string{"tag:box", "tag:agent"}}, "colofon@agents.example"},
-		{"tagged but not an agent", Peer{Host: "kumi-hub", Tags: []string{"tag:hub"}}, ""},
-		{"agent tag, wrong name", Peer{Host: "laptop", Tags: []string{"tag:agent"}}, ""},
-		{"agent tag, bad agent name", Peer{Host: "kumi-Bad_Name", Tags: []string{"tag:agent"}}, ""},
-		{"bare prefix", Peer{Host: "kumi-", Tags: []string{"tag:agent"}}, ""},
+		{"agent", Peer{Host: "kumi-alembert", StableID: "nALEMBERT", Tags: []string{"tag:agent"}}, "alembert@agents.example"},
+		{"agent with other tags too", Peer{Host: "kumi-colofon", StableID: "nCOLOFON", Tags: []string{"tag:box", "tag:agent"}}, "colofon@agents.example"},
+		// The name is the node's own choice and decides nothing.
+		{"agent named after another agent", Peer{Host: "kumi-tama", StableID: "nALEMBERT", Tags: []string{"tag:agent"}}, "alembert@agents.example"},
+		{"unmapped node renamed after an agent", Peer{Host: "kumi-alembert", StableID: "nSTRANGER", Tags: []string{"tag:agent"}}, ""},
+		{"mapped node without the agent tag", Peer{Host: "kumi-alembert", StableID: "nALEMBERT", Tags: []string{"tag:hub"}}, ""},
+		{"admitted login on a tagged node", Peer{Host: "x", StableID: "nX", Tags: []string{"tag:hub"}, Login: "austin@example.com"}, ""},
 		{"admitted person", Peer{Host: "aria", Login: "austin@example.com"}, "austin@example.com"},
 		{"other person", Peer{Host: "phone", Login: "someone@example.com"}, ""},
 		{"no login, no tags", Peer{Host: "odd"}, ""},
@@ -58,16 +64,18 @@ func TestIdentify(t *testing.T) {
 }
 
 func TestParseWhois(t *testing.T) {
-	agent, err := parseWhois([]byte(`{"Node":{"Name":"kumi-alembert.tail0.ts.net.","Tags":["tag:agent"]},"UserProfile":{"LoginName":"tagged-devices"}}`))
+	agent, err := parseWhois([]byte(`{"Node":{"Name":"kumi-alembert.tail0.ts.net.","StableID":"nALEMBERT","Tags":["tag:agent"]},"UserProfile":{"LoginName":"tagged-devices"}}`))
 	require.NoError(t, err)
-	assert.Equal(t, Peer{Host: "kumi-alembert", Tags: []string{"tag:agent"}}, agent)
+	assert.Equal(t, Peer{Host: "kumi-alembert", StableID: "nALEMBERT", Tags: []string{"tag:agent"}}, agent)
 
-	person, err := parseWhois([]byte(`{"Node":{"Name":"aria.tail0.ts.net."},"UserProfile":{"LoginName":"Austin@Example.com"}}`))
+	person, err := parseWhois([]byte(`{"Node":{"Name":"aria.tail0.ts.net.","StableID":"nARIA"},"UserProfile":{"LoginName":"Austin@Example.com"}}`))
 	require.NoError(t, err)
-	assert.Equal(t, Peer{Host: "aria", Login: "austin@example.com"}, person)
+	assert.Equal(t, Peer{Host: "aria", StableID: "nARIA", Login: "austin@example.com"}, person)
 
 	_, err = parseWhois([]byte(`{"Node":{}}`))
 	assert.Error(t, err)
+	_, err = parseWhois([]byte(`{"Node":{"Name":"kumi-x.tail0.ts.net."}}`))
+	assert.Error(t, err, "no StableID")
 }
 
 func TestCachedWhois(t *testing.T) {
@@ -95,6 +103,7 @@ func (f whoisFunc) Lookup(_ context.Context, ip string) (Peer, error) { return f
 // seen is what the upstream received.
 type seen struct {
 	path, auth, email, groups, body string
+	other                           http.Header
 }
 
 func newGateway(t *testing.T, upstream string) *Gateway {
@@ -104,7 +113,7 @@ func newGateway(t *testing.T, upstream string) *Gateway {
 	return &Gateway{
 		Upstream: u, Key: "gw-key", EmailHeader: "X-Gateway-Email", GroupsHeader: "X-Gateway-Groups", Groups: "diderot-users",
 		Whois: fakeWhois{
-			"100.0.0.1": {Host: "kumi-alembert", Tags: []string{"tag:agent"}},
+			"100.0.0.1": {Host: "kumi-alembert", StableID: "nALEMBERT", Tags: []string{"tag:agent"}},
 			"100.0.0.2": {Host: "phone", Login: "someone@example.com"},
 		},
 		Policy: policy, RetryAfter: 2 * time.Minute, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -115,7 +124,7 @@ func TestGatewayForwardsAsTheNode(t *testing.T) {
 	var got []seen
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
-		got = append(got, seen{r.URL.Path, r.Header.Get("Authorization"), r.Header.Get("X-Gateway-Email"), r.Header.Get("X-Gateway-Groups"), string(b)})
+		got = append(got, seen{r.URL.Path, r.Header.Get("Authorization"), r.Header.Get("X-Gateway-Email"), r.Header.Get("X-Gateway-Groups"), string(b), r.Header.Clone()})
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer up.Close()
@@ -127,6 +136,8 @@ func TestGatewayForwardsAsTheNode(t *testing.T) {
 		req.Header.Set("Authorization", "Bearer placeholder")
 		req.Header.Set("X-Gateway-Email", "austin@example.com")
 		req.Header.Set("X-Gateway-Groups", "diderot-admins")
+		req.Header.Set("X-Auth-Request-Groups", "diderot-admins")
+		req.Header.Set("Tailscale-User-Login", "austin@example.com")
 		rr := httptest.NewRecorder()
 		h.ServeHTTP(rr, req)
 		assert.Equal(t, http.StatusNoContent, rr.Code, path)
@@ -137,6 +148,9 @@ func TestGatewayForwardsAsTheNode(t *testing.T) {
 		assert.Equal(t, "alembert@agents.example", s.email)
 		assert.Equal(t, "diderot-users", s.groups)
 		assert.Equal(t, "doc", s.body)
+		assert.Empty(t, s.other.Values("X-Auth-Request-Groups"))
+		assert.Empty(t, s.other.Values("Tailscale-User-Login"))
+		assert.Len(t, s.other.Values("X-Gateway-Groups"), 1)
 	}
 }
 
@@ -153,6 +167,10 @@ func TestGatewayRefuses(t *testing.T) {
 		{"person not admitted", "100.0.0.2:1", "/mcp", http.StatusForbidden},
 		{"route not forwarded", "100.0.0.1:1", "/v1/retrieve", http.StatusNotFound},
 		{"admin UI not forwarded", "100.0.0.1:1", "/admin", http.StatusNotFound},
+		{"dot segments out of push", "100.0.0.1:1", "/v1/ingest/agent-sessions/../../me/agent-session-privacy", http.StatusNotFound},
+		{"escaped slash", "100.0.0.1:1", "/v1/ingest/agent-sessions/a%2F..%2F..%2Fme", http.StatusNotFound},
+		{"push route with no session", "100.0.0.1:1", "/v1/ingest/agent-sessions/", http.StatusNotFound},
+		{"double slash", "100.0.0.1:1", "//mcp", http.StatusNotFound},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -216,4 +234,14 @@ func TestCallerIPBehindServe(t *testing.T) {
 	got, err := (&Gateway{}).callerIP(r)
 	require.NoError(t, err)
 	assert.Equal(t, "127.0.0.1", got)
+}
+
+func TestParseAgents(t *testing.T) {
+	got, err := ParseAgents("# agents on aria\nnALEMBERT alembert\n\nnCOLOFON  colofon  # the reviewer\n")
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"nALEMBERT": "alembert", "nCOLOFON": "colofon"}, got)
+	for _, bad := range []string{"nA", "nA alembert extra", "nA Alembert", "nA alembert\nnA colofon"} {
+		_, err := ParseAgents(bad)
+		assert.Error(t, err, bad)
+	}
 }

@@ -48,6 +48,9 @@ current when you change behavior it describes.
 ```text
 cmd/diderot/          the server (`serve`) and its maintenance commands, with the
                       client commands mounted too
+cmd/tailnet-gateway/  a gateway for a tailnet's nodes: whois names the caller, it
+                      forwards /mcp and session push with the gateway key
+                      (docs/auth.md#a-gateway-on-a-tailnet)
 main.go               (the module root) the release download and `go install` target:
                       the client commands (`setup`, `doctor`, `ask`, `sessions`) alone; its
                       test fails if the server's packages enter its dependency

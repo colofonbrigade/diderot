@@ -417,8 +417,7 @@ func TestMCPAuthGatewayCIDRs(t *testing.T) {
 	r.Header.Set("X-Auth-Request-User", "support@example.com")
 	r.Header.Set("X-Auth-Request-Email", "support@example.com")
 	r.Header.Set("X-Auth-Request-Groups", "diderot-admins")
-	if sa.browser != nil {
-		_, err = sa.browser.Authenticate(r)
-		assert.Error(t, err)
-	}
+	require.NotNil(t, sa.browser)
+	_, err = sa.browser.Authenticate(r)
+	assert.Error(t, err)
 }

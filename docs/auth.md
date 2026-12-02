@@ -372,6 +372,47 @@ of two ways it authenticates:
   `http://127.0.0.1:<any port>/callback` and `http://localhost:<any port>/callback`
   ([The `diderot` command](cli.md#what-setup-cannot-do)).
 
+### A gateway on a tailnet
+
+`cmd/tailnet-gateway` is an agent gateway for a [Tailscale](https://tailscale.com)
+network: its nodes use Diderot with no credential of their own. For each
+request it asks `tailscale whois` which node sent it, and turns the node
+into an email:
+
+- A node with the agent tag (`-agent-tag`, `tag:agent` by default) is the
+  agent the agents map (`-agents-file`) names for its StableID, as
+  `<agent>@<-agent-domain>`. The map is keyed by StableID, which the
+  coordination server assigns, because a node picks its own hostname: a
+  tagged node could rename itself after another agent.
+- An untagged node is its owner's login, if that login is in `-people`.
+- Anything else is refused (403).
+
+It forwards `/mcp` and the session push route alone, on canonical paths
+only, with `DIDEROT_GATEWAY_API_KEY` as its bearer and the email and its
+groups (`-groups`) in its headers. It drops whatever credential and
+identity headers the caller sent (`Authorization`, its own header names,
+and every `X-Gateway-*`, `X-Auth-Request-*`, `X-Forwarded-*` and
+`Tailscale-*` header). When Diderot can't be reached it answers `503` with
+`Retry-After`; `diderot sessions` keeps what it hasn't sent and tries again.
+The client refuses plain `http` to another machine, so the gateway either
+terminates TLS in front of it or runs with `-behind-serve` on a loopback
+port behind `tailscale serve`, which supplies HTTPS and replaces any
+`X-Forwarded-For` with the caller's tailnet address.
+
+Diderot sets `DIDEROT_GATEWAY_API_KEY` to the gateway's key,
+`DIDEROT_GATEWAY_CIDRS` to the address the gateway's connections arrive
+from, and `DIDEROT_TRUSTED_PROXY_MCP_EMAIL_HEADER` and
+`DIDEROT_TRUSTED_PROXY_GROUPS_HEADER` (with its delimiter) to the
+gateway's header names. Use `DIDEROT_GATEWAY_CIDRS`, not
+`DIDEROT_TRUSTED_PROXY_CIDRS`, when other callers reach Diderot from the
+same address (through the same port publish or `tailscale serve`): only
+the gateway's key then makes its headers count, and the browser UI trusts
+none.
+
+The account the gateway runs as is inside the boundary. It can read the
+key, and with `-behind-serve` any process that reaches the loopback
+listener names its own caller.
+
 A request with no bearer, or one neither path accepts, is answered `401`
 with a `WWW-Authenticate: Bearer` challenge (in `oidc` mode it also names
 the resource metadata and the scopes, below); a token whose identity the

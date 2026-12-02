@@ -204,7 +204,8 @@ func (s *Server) SetSelfServiceGroups(groups []string) {
 // SetPushGateway lets the agent gateway in front of Diderot push sessions on
 // behalf of the callers it identifies, as it may call /mcp for them: a push
 // whose bearer is token is owned by whoever identity names (trusted-proxy
-// headers, honored only from DIDEROT_TRUSTED_PROXY_CIDRS). The token alone
+// headers, honored only from DIDEROT_GATEWAY_CIDRS when set, else
+// DIDEROT_TRUSTED_PROXY_CIDRS). The token alone
 // identifies nobody. An empty token turns the path off.
 func (s *Server) SetPushGateway(token string, identity auth.Authenticator) error {
 	token = strings.TrimSpace(token)
